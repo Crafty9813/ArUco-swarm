@@ -1,16 +1,21 @@
 import cv2
 import numpy as np
 
+#data = np.load("calibration.npz")
+#camera_matrix = data["camera_matrix"]
+#dist_coeffs = data["dist_coeffs"]
+
+
 # marker side length in meters (black square edge)
 MARKER_SIZE = 0.05  # e.g., 5 cm = 0.05 m
 
 # 3D object points of marker corners in the marker's local frame (Z = 0)
 half = MARKER_SIZE / 2.0
 obj_points = np.array([
-    [-half,  half, 0.0],  # top-left
-    [ half,  half, 0.0],  # top-right
-    [ half, -half, 0.0],  # bottom-right
-    [-half, -half, 0.0],  # bottom-left
+    [-half,  half, 0.0], # top-left
+    [ half,  half, 0.0], # top-right
+    [ half, -half, 0.0], # bottom-right
+    [-half, -half, 0.0], # bottom-left
 ], dtype=np.float32)
 
 MARKER_SIZE = 0.05 # m
