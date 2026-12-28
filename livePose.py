@@ -1,9 +1,9 @@
 import cv2
 import numpy as np
 
-#data = np.load("calibration.npz")
-#camera_matrix = data["camera_matrix"]
-#dist_coeffs = data["dist_coeffs"]
+data = np.load("calibration.npz")
+camera_matrix = data["camera_matrix"]
+dist_coeffs = data["dist_coeffs"]
 
 
 # marker side length in meters (black square edge)
@@ -24,15 +24,6 @@ cap = cv2.VideoCapture(0)
 ret, frame = cap.read()
 if not ret:
     raise RuntimeError("Could not read from webcam.")
-
-h, w = frame.shape[:2]
-focal_length = float(w) # rough approx.
-camera_matrix = np.array([
-    [focal_length, 0.0, w / 2.0],
-    [0.0, focal_length, h / 2.0],
-    [0.0, 0.0, 1.0],
-], dtype=np.float32)
-dist_coeffs = np.zeros((5, 1), dtype=np.float32)
 
 # ArUco detector
 aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250)
