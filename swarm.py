@@ -7,23 +7,29 @@ import numpy as np
 
 # IPs printed by each ESP32 on the serial monitor
 ROBOTS = {
-    1: "192.168.1.101",
-    2: "192.168.1.102",
-    3: "192.168.1.103",
+    1: "10.0.0.175",
+    2: "10.0.0.236",
+    3: "10.0.0.224",
 }
 PORT = 4210
 
 MARKER_SIZE = 0.05      # m
 FORMATION_RADIUS = 0.20 # m, robot to center of the triangle
 SAFE_DIST = 0.22        # m, robots closer than this push apart
-GROUP_SPEED = 0.06      # m/s
+GROUP_SPEED = 1     # m/s
 MAX_LAG = 0.08          # m, group waits if a robot is this far behind
-ARRIVE_DIST = 0.03      # m
+ARRIVE_DIST = 0.03      # m, stop when this close
+RESTART_DIST = 0.06     # m, once stopped, stay stopped until this far away
 
 K_DIST = 3.0
 K_TURN = 0.5
-MAX_FORWARD = 0.6       # motor commands are -1 to 1
-MAX_TURN = 0.4
+MAX_FORWARD = 1       # motor commands are -1 to 1
+MAX_TURN = 0.8
+HEADING_DEADBAND = np.radians(8)  # ignore smaller heading errors
+SPIN_ANGLE = np.radians(45)       # turn on the spot above this error
+TURN_SCALE = {1: 1.0, 2: 1.0, 3: 0.4}  # lower this for a robot that oscillates
+
+DISPLAY_SCALE = 1.5     # window size relative to the camera image
 
 LOST_AFTER = 0.3        # s
 SEND_EVERY = 0.05       # s
@@ -90,7 +96,7 @@ def assign_slots(positions, center):
     return {i: SLOTS[s] for i, s in zip(ids, best)}
 
 
-def robot_command(robot_id, positions, heading, target):
+def robot_command(robot_id, positions, heading, target, stopped=False):
     pos = positions[robot_id]
     move = target - pos
     for other, p in positions.items():
@@ -99,13 +105,20 @@ def robot_command(robot_id, positions, heading, target):
             move = move + 2 * (SAFE_DIST - gap) * (pos - p) / gap
 
     dist = np.linalg.norm(move)
-    if dist < ARRIVE_DIST:
+    if dist < (RESTART_DIST if stopped else ARRIVE_DIST):
         return 0.0, 0.0
 
     # image y points down, so a positive error is a right turn
     err = wrap(np.arctan2(move[1], move[0]) - heading)
-    forward = min(K_DIST * dist, MAX_FORWARD) * max(0.0, np.cos(err))
-    turn = np.clip(K_TURN * err, -MAX_TURN, MAX_TURN)
+    turn = 0.0
+    if abs(err) > HEADING_DEADBAND:
+        turn = np.clip(K_TURN * err, -MAX_TURN, MAX_TURN) * TURN_SCALE[robot_id]
+    if abs(err) > SPIN_ANGLE:
+        forward = 0.0
+    else:
+        forward = min(K_DIST * dist, MAX_FORWARD) * np.cos(err)
+        # the firmware boosts small commands, so never reverse a wheel while driving
+        turn = np.clip(turn, -forward, forward)
     return float(forward + turn), float(forward - turn)
 
 
@@ -140,7 +153,7 @@ def send(sock, robot_id, left, right):
 
 
 def main():
-    cap = cv2.VideoCapture(0)
+    cap = cv2.VideoCapture(1)
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     ret, frame = cap.read()
     if not ret:
@@ -158,12 +171,13 @@ def main():
 
     def on_mouse(event, x, y, flags, param):
         if event == cv2.EVENT_LBUTTONDOWN:
-            clicks.append((x, y))
+            clicks.append((x / DISPLAY_SCALE, y / DISPLAY_SCALE))
 
     cv2.namedWindow("Swarm", cv2.WINDOW_AUTOSIZE)
     cv2.setMouseCallback("Swarm", on_mouse)
 
     last_seen = {}
+    stopped = {i: False for i in ROBOTS}
     running = False
     center = goal = slots = None
     last_time = time.monotonic()
@@ -197,13 +211,16 @@ def main():
 
                 if running:
                     if center is None:
-                        center = np.mean(list(positions.values()), axis=0)
+                        center = clamp_goal(np.mean(list(positions.values()), axis=0),
+                                            z, camera_matrix)
                         slots = assign_slots(positions, center)
                     if goal is not None:
                         center = step_center(center, goal, positions, slots, dt)
                     for i in ROBOTS:
                         target = center + slots[i]
-                        commands[i] = robot_command(i, positions, poses[i][2], target)
+                        commands[i] = robot_command(i, positions, poses[i][2], target,
+                                                    stopped[i])
+                        stopped[i] = commands[i] == (0.0, 0.0)
                         cv2.circle(frame, to_pixel(target, z, camera_matrix), 6, (255, 0, 0), 2)
                 if goal is not None:
                     cv2.drawMarker(frame, to_pixel(goal, z, camera_matrix), (0, 0, 255),
@@ -218,12 +235,13 @@ def main():
             if missing:
                 status += f" | can't see {missing}"
             cv2.putText(frame, status, (15, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 255), 2)
-            cv2.imshow("Swarm", frame)
+            cv2.imshow("Swarm", cv2.resize(frame, None, fx=DISPLAY_SCALE, fy=DISPLAY_SCALE))
 
             key = cv2.waitKey(1) & 0xFF
             if key == ord(" "):
                 running = not running
                 center = None
+                stopped = {i: False for i in ROBOTS}
             elif key == ord("q"):
                 break
     finally:

@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 
 aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250)
-marker_id = 1
+marker_id = 3
 marker_size = 200
 
 marker = cv2.aruco.generateImageMarker(aruco_dict, marker_id, marker_size)
@@ -12,4 +12,4 @@ border = 20
 canvas = np.ones((marker_size + 2 * border, marker_size + 2 * border), dtype=np.uint8) * 255
 canvas[border:border + marker_size, border:border + marker_size] = marker
 
-cv2.imwrite("aruco_1.png", canvas)
+cv2.imwrite("aruco_3.png", canvas)
